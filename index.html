@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NEXTINNN.AR</title>
+  <style>
+    :root{
+      --bg:#0b0d10;--fg:#e7eaf0;--muted:#97a0b5;--accent:#7cc4ff;--card:#12151b;--border:#1f2430;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{margin:0; font-family:Inter,system-ui,Segoe UI,Roboto,Helvetica,Arial,sans-serif; background:var(--bg); color:var(--fg);}
+    .app{display:grid; grid-template-columns: 1fr 340px; gap:16px; height:100%; padding:16px;}
+    .stage{position:relative; background:linear-gradient(180deg,#0e1218,#0a0c12); border:1px solid var(--border); border-radius:18px; overflow:hidden; min-height:420px;}
+    video{position:absolute; inset:0; width:100%; height:100%; object-fit:cover; transform:scaleX(-1);} /* mirrored selfie view */
+    #overlay{position:absolute; left:0; top:0; width:100%; height:100%; pointer-events:none;}
+    #clothes{position:absolute; transform-origin:center center; will-change:transform,width; image-rendering:auto;}
+    .sidebar{background:var(--card); border:1px solid var(--border); border-radius:18px; padding:16px; display:flex; flex-direction:column; gap:14px;}
+    h1{font-size:20px; margin:0 0 4px}
+    .row{display:flex; gap:8px; align-items:center}
+    .row > * {flex:1}
+    label{font-size:12px; color:var(--muted)}
+    input[type="range"]{width:100%}
+    button, .file{background:#171b22; border:1px solid var(--border); color:var(--fg); padding:10px 12px; border-radius:12px; cursor:pointer; transition:all .15s ease;}
+    button:hover{border-color:#2a3140; transform:translateY(-1px)}
+    .muted{color:var(--muted); font-size:12px}
+    .footer{margin-top:auto; font-size:12px; color:var(--muted)}
+    .toast{position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:#11161e; border:1px solid var(--border); padding:10px 12px; border-radius:12px; display:none}
+    .badge{display:inline-flex; gap:6px; align-items:center; padding:6px 8px; font-size:11px; border:1px solid var(--border); border-radius:999px;}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="stage" id="stage">
+      <video id="video" autoplay playsinline muted></video>
+      <div id="overlay">
+        <!-- Clothes image is positioned/scaled by JS -->
+        <img id="clothes" alt="clothes"/>
+      </div>
+    </div>
+
+    <aside class="sidebar">
+      <h1>NEXTINNN.AR</h1>
+      <div class="row"><span class="badge">● Live</span><span class="muted">Stand in frame to try your clothes.</span></div>
+
+      <div class="row">
+        <button id="uploadBtn" type="button">Upload your clothes (PNG/SVG)</button>
+        <input type="file" id="file" class="file" accept="image/png,image/svg+xml" hidden>
+      </div>
+
+      <div>
+        <label for="scale">Scale</label>
+        <input id="scale" type="range" min="0.5" max="2" value="1" step="0.01">
+      </div>
+      <div>
+        <label for="yoffset">Vertical offset</label>
+        <input id="yoffset" type="range" min="-200" max="200" value="0" step="1">
+      </div>
+      <div>
+        <label for="xoffset">Horizontal offset</label>
+        <input id="xoffset" type="range" min="-200" max="200" value="0" step="1">
+      </div>
+      <div>
+        <label for="opacity">Clothes opacity</label>
+        <input id="opacity" type="range" min="0.2" max="1" value="1" step="0.01">
+      </div>
+
+      <p class="footer">Tip: Use transparent PNG images of shirts, tops, or jackets for best results.</p>
+    </aside>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const video = document.getElementById('video');
+    const clothes = document.getElementById('clothes');
+    const scaleSlider = document.getElementById('scale');
+    const yOffsetSlider = document.getElementById('yoffset');
+    const xOffsetSlider = document.getElementById('xoffset');
+    const opacitySlider = document.getElementById('opacity');
+    const uploadBtn = document.getElementById('uploadBtn');
+    const fileInput = document.getElementById('file');
+    const toast = document.getElementById('toast');
+
+    let videoStream;
+
+    function showToast(msg){
+      toast.textContent = msg; toast.style.display='block';
+      clearTimeout(showToast._t); showToast._t = setTimeout(()=>toast.style.display='none', 2000);
+    }
+
+    uploadBtn.onclick = ()=> fileInput.click();
+    fileInput.onchange = (e)=>{
+      const file = e.target.files?.[0]; if(!file) return;
+      const url = URL.createObjectURL(file); setClothes(url);
+      showToast('Clothes uploaded');
+    };
+
+    function setClothes(src){ clothes.src = src; clothes.style.opacity = opacitySlider.value; }
+
+    opacitySlider.oninput = ()=> clothes.style.opacity = opacitySlider.value;
+
+    function applyTransform(){
+      const W = video.videoWidth, H = video.videoHeight;
+      if(!W || !H) return;
+      const stage = document.getElementById('stage');
+      const sw = stage.clientWidth, sh = stage.clientHeight;
+      const widthTarget = sw * 0.6 * Number(scaleSlider.value);
+      const heightTarget = sh * 0.6 * Number(scaleSlider.value);
+      clothes.style.width = `${widthTarget}px`;
+      clothes.style.left = `${(sw/2 - widthTarget/2) + Number(xOffsetSlider.value)}px`;
+      clothes.style.top  = `${(sh/2 - heightTarget/2) + Number(yOffsetSlider.value)}px`;
+    }
+
+    scaleSlider.oninput = applyTransform;
+    yOffsetSlider.oninput = applyTransform;
+    xOffsetSlider.oninput = applyTransform;
+
+    async function initCamera(){
+      try{
+        videoStream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'}, audio:false});
+        video.srcObject = videoStream;
+        await video.play();
+      }catch(err){
+        console.error(err); showToast('Camera permission denied');
+      }
+    }
+
+    function animate(){
+      applyTransform();
+      requestAnimationFrame(animate);
+    }
+
+    (async()=>{
+      await initCamera();
+      animate();
+    })();
+  </script>
+</body>
+</html>
